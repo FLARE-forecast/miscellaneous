@@ -61,7 +61,7 @@ reverse_ssh: # Maintains an SSH tunnel from the JS2 front VM to the gateway
   base_port: 61000                         # Base port for dynamic allocation
   remote_port: 22                          # Remote SSH port on the gateway
   localhost: localhost                     # Local hostname binding
-  server: 149.165.159.29                   # Remote server (JS2 front VM) IP
+  server: flarerevssh.faasr.io             # Remote server (JS2 front VM) IP
   user: ubuntu                             # SSH user on the remote server
   ServerAliveInterval: 60                  # Keep-alive message interval (seconds)
   ServerAliveCountMax: 5                   # Max missed keep-alives before disconnect
