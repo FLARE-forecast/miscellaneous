@@ -22,51 +22,34 @@ run_apt() (
 )
 
 extract_certificates() {
-  # Read only the expected files, including when the archive contains a top-level folder.
-  python3 - "$1" "$2" <<'PY'
-import shutil
-import stat
-import sys
-import tarfile
-import zipfile
-from pathlib import Path, PurePosixPath
+  local work_dir=$2
+  local archive="$work_dir/certificates.archive"
+  local entries="$work_dir/certificates.list"
+  local name pattern listing
 
-archive, work_dir = map(Path, sys.argv[1:])
-expected = {"ca.crt", "host.crt", "host.key"}
+  # Keep the archive stable across the listing, validation, and extraction passes.
+  install -m 600 -- "$1" "$archive"
+  bsdtar -tf "$archive" > "$entries" || fail "Cannot read the certificate archive."
 
-try:
-    if archive.suffix == ".zip":
-        source = zipfile.ZipFile(archive)
-        members = (
-            (
-                entry.filename,
-                entry,
-                not entry.is_dir() and stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG),
-            )
-            for entry in source.infolist()
-        )
-        open_member = source.open
-    else:
-        source = tarfile.open(archive, "r:gz")
-        members = ((entry.name, entry, entry.isfile()) for entry in source)
-        open_member = source.extractfile
+  for name in ca.crt host.crt host.key; do
+    # Match the exact basename, either at the root or within an archive folder.
+    pattern=$(awk -F / -v name="$name" '
+      { sub(/^(\.\/)+/, ""); sub(/\/+$/, ""); }
+      $NF == name { print (NF == 1 ? name : "*/" name) }
+    ' "$entries")
+    [[ -n $pattern && $pattern != *$'\n'* ]] ||
+      fail "Expected exactly one archive entry named $name."
 
-    found = set()
-    with source:
-        for path, entry, is_file in members:
-            name = PurePosixPath(path).name
-            if name not in expected:
-                continue
-            if not is_file or name in found:
-                raise ValueError(f"Expected exactly one regular file named {name}")
-            with open_member(entry) as contents, (work_dir / name).open("xb") as output:
-                shutil.copyfileobj(contents, output)
-            found.add(name)
-    if missing := expected - found:
-        raise ValueError(f"Missing: {', '.join(sorted(missing))}")
-except (OSError, ValueError, RuntimeError, EOFError, tarfile.TarError, zipfile.BadZipFile) as error:
-    sys.exit(f"Nebula setup: {error}")
-PY
+    # Verify the entry type and stream the contents to a fixed private path.
+    if ! listing=$(bsdtar -tvf "$archive" --no-recursion -- "$pattern") ||
+      [[ $listing != -* || $listing == *$'\n'* ]]; then
+      fail "Expected a regular archive file named $name."
+    fi
+    if ! bsdtar -xOf "$archive" --no-recursion -- "$pattern" > "$work_dir/$name" ||
+      [[ ! -s $work_dir/$name ]]; then
+      fail "Cannot extract $name from the certificate archive."
+    fi
+  done
 }
 
 install_nebula() {
@@ -151,15 +134,13 @@ main() {
   trap "rm -rf -- '$work_dir'" EXIT
 
   run_apt update
-  if ! command -v python3 >/dev/null; then
-    run_apt install python3
-  fi
+  run_apt install libarchive-tools
   extract_certificates "$archive" "$work_dir"
   run_apt --with-new-pkgs upgrade
   run_apt dist-upgrade
   run_apt autoremove
   run_apt install vim iputils-ping psmisc cron tcpdump curl vsftpd ftp git wget autossh \
-    bash-completion apparmor-utils iptables ca-certificates python3 iproute2 procps
+    bash-completion apparmor-utils iptables ca-certificates iproute2 procps
 
   local yq_url=https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
   curl -fsSL --retry 3 -o "$work_dir/yq" "$yq_url"
