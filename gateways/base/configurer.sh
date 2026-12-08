@@ -100,6 +100,11 @@ as_ubuntu() {
   sudo -n -H -u ubuntu -- "$@"
 }
 
+passwordless_sudo() {
+  # Ignore the cached approval from the sudo command that started Part 2.
+  as_ubuntu sudo -n -k /usr/bin/true >/dev/null 2>&1
+}
+
 github_key_path() {
   local effective
   effective=$(as_ubuntu ssh -G github.com 2>/dev/null | awk '$1=="identityfile" {print $2}')
@@ -122,6 +127,11 @@ report() {
     printf '/data is not mounted.\n'
   fi
   findmnt --fstab -rn -M /data -o SOURCE,TARGET,FSTYPE,OPTIONS || true
+  if passwordless_sudo; then
+    printf '\nPasswordless sudo for ubuntu: verified\n'
+  else
+    printf '\nPasswordless sudo for ubuntu: not verified\n'
+  fi
   printf '\nFTP account and service\n'
   for account in root ftpuser; do
     if getent passwd "$account" >/dev/null; then passwd -S "$account"; fi
@@ -233,11 +243,11 @@ mount_data() {
 
 configure_os() {
   local sudo_dropin=/etc/sudoers.d/90-flare-gateway
-  if ! as_ubuntu sudo -n true; then
+  if ! passwordless_sudo; then
     printf 'ubuntu ALL=(ALL) NOPASSWD:ALL\n' >"$work/90-flare-gateway"
     visudo -cf "$work/90-flare-gateway"
     install_config "$work/90-flare-gateway" "$sudo_dropin" 440
-    if ! visudo -c || ! as_ubuntu sudo -n true; then
+    if ! visudo -c || ! passwordless_sudo; then
       if [[ -f $backup/90-flare-gateway ]]; then
         install -m 440 "$backup/90-flare-gateway" "$sudo_dropin"
       else
