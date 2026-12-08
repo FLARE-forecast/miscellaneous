@@ -57,7 +57,7 @@ reverse_ssh:
   base_port: 61000
   remote_port: 22
   localhost: localhost
-  server: 149.165.159.29
+  server: flarerevssh.faasr.io
   user: ubuntu
   ServerAliveInterval: 30
   ServerAliveCountMax: 3
